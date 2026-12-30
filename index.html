@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>🚐 CamperHub v11.3</title>
+<title>🚐 CamperHub v11.5</title>
 <link rel="manifest" href="manifest.json"/>
 <meta name="theme-color" content="#0c1210"/>
 <meta name="apple-mobile-web-app-capable" content="yes"/>
@@ -1434,9 +1434,41 @@ function DayModal({dayIndex, data, budget, onClose, onChange, consumoMedio, prez
 }
 
 // ── Tappa Chain ────────────────────────────────────────────────────────────
+// ── Spese di andata/ritorno: salvate a parte (viaggio.extra[tab][kind]) e sommate sul giorno scelto ──
+const XK = ["gasolio","pedaggi","traghetto","cena","colazione"];
+const xSpesa = e => e ? XK.reduce((a,k)=>a+n(e[k]),0) : 0;
+function getExtra(v, kind, days, tab){
+  const e = v && v.extra && v.extra[tab] && v.extra[tab][kind];
+  if(e && e.date) return e;
+  // compatibilità: vecchie versioni scrivevano direttamente sul primo/ultimo giorno
+  const d = kind==="andata" ? (days||[])[0] : (days||[])[(days||[]).length-1];
+  if(!d) return null;
+  if(kind==="andata" && d.idTappa) return null; // il primo giorno e' di una tappa: non e' andata
+  const r = {date:d.date, km:n(d.km), legacy:true};
+  XK.forEach(k=>{ r[k]=n(d[k]); });
+  return r;
+}
+function shiftExtras(v, tab, sign){
+  if(!v || !v.extra || !v.extra[tab]) return v;
+  const days = [...(v[tab]||[])];
+  ["andata","ritorno"].forEach(kind=>{
+    const e = v.extra[tab][kind];
+    if(!e || !e.date) return;
+    const i = days.findIndex(d=>(d.date||"").slice(0,10)===(e.date||"").slice(0,10));
+    if(i<0) return;
+    const d = {...days[i]};
+    XK.forEach(k=>{ d[k] = Math.max(0, n(d[k]) + sign*n(e[k])); });
+    d.km = Math.max(0, n(d.km) + sign*n(e.km));
+    days[i] = d;
+  });
+  return {...v, [tab]:days};
+}
+const stripExtras = (v,tab) => shiftExtras(v,tab,-1);
+const applyExtras = (v,tab) => shiftExtras(v,tab,+1);
+
 // ── SpeseExtraCard: card andata / ritorno con selettore ─────────────────────
-function SpeseExtraCard({icon,title,day,budget,on,onToggle,onOpen,onBudget,blocked,blockedMsg}){
-  const sp = day ? n(day.gasolio)+n(day.pedaggi)+n(day.traghetto)+n(day.cena)+n(day.colazione) : 0;
+function SpeseExtraCard({icon,title,ex,budget,on,onToggle,onOpen,onBudget,blocked,blockedMsg}){
+  const sp = xSpesa(ex);
   const residuo = budget - sp;
   const Switch = (
     <div onClick={e=>{e.stopPropagation(); onToggle(!on);}}
@@ -1455,7 +1487,7 @@ function SpeseExtraCard({icon,title,day,budget,on,onToggle,onOpen,onBudget,block
         <div style={{flex:1}}>
           <div style={{fontSize:13,fontWeight:700,color:on?'var(--primary)':'var(--text2)'}}>{title}</div>
           {on&&<div style={{fontSize:11,color:'var(--text3)'}}>
-            {day?fmtDate(day.date):'—'} · tocca per modificare
+            {ex?fmtDate(ex.date):'—'} · tocca per modificare
           </div>}
           {!on&&sp>0&&<div style={{fontSize:11,color:'var(--text3)'}}>€{fmt2(sp)} registrati (nascosti)</div>}
         </div>
@@ -1485,11 +1517,11 @@ function SpeseExtraCard({icon,title,day,budget,on,onToggle,onOpen,onBudget,block
         </div>
         {sp>0&&(
           <div style={{display:'flex',gap:10,padding:'0 14px 10px',flexWrap:'wrap'}}>
-            {n(day.gasolio)>0&&<span style={{fontSize:11,color:'var(--text3)'}}>⛽ €{day.gasolio}</span>}
-            {n(day.pedaggi)>0&&<span style={{fontSize:11,color:'var(--text3)'}}>🛣️ €{day.pedaggi}</span>}
-            {n(day.traghetto)>0&&<span style={{fontSize:11,color:'var(--text3)'}}>🚢 €{day.traghetto}</span>}
-            {n(day.cena)>0&&<span style={{fontSize:11,color:'var(--text3)'}}>🍽️ €{day.cena}</span>}
-            {n(day.colazione)>0&&<span style={{fontSize:11,color:'var(--text3)'}}>☕ €{day.colazione}</span>}
+            {n(ex.gasolio)>0&&<span style={{fontSize:11,color:'var(--text3)'}}>⛽ €{ex.gasolio}</span>}
+            {n(ex.pedaggi)>0&&<span style={{fontSize:11,color:'var(--text3)'}}>🛣️ €{ex.pedaggi}</span>}
+            {n(ex.traghetto)>0&&<span style={{fontSize:11,color:'var(--text3)'}}>🚢 €{ex.traghetto}</span>}
+            {n(ex.cena)>0&&<span style={{fontSize:11,color:'var(--text3)'}}>🍽️ €{ex.cena}</span>}
+            {n(ex.colazione)>0&&<span style={{fontSize:11,color:'var(--text3)'}}>☕ €{ex.colazione}</span>}
           </div>
         )}
         {blocked&&<div style={{fontSize:11,color:'var(--red)',padding:'0 14px 10px'}}>{blockedMsg}</div>}
@@ -1498,7 +1530,7 @@ function SpeseExtraCard({icon,title,day,budget,on,onToggle,onOpen,onBudget,block
   );
 }
 
-function TappaChain({tappe, data, tab, budget, onDelete, onUpdateBudget, onEdit, onRientro, rientroBudget=0, onUpdateRientroBudget, rientroOn=true, onToggleRientro, onAndata, andataBudget=0, onUpdateAndataBudget, andataOn=false, onToggleAndata}){
+function TappaChain({tappe, data, tab, budget, onDelete, onUpdateBudget, onEdit, onRientro, rientroBudget=0, onUpdateRientroBudget, rientroOn=true, onToggleRientro, onAndata, andataBudget=0, onUpdateAndataBudget, andataOn=false, onToggleAndata, andataEx=null, ritornoEx=null}){
   const totalAllocato = tappe.reduce((a,t)=>a+n(t.budgetAllocato),0) + (rientroOn?rientroBudget:0) + (andataOn?andataBudget:0);
   const nonAllocato   = budget - totalAllocato;
   // Ordina tappe per data check-in
@@ -1529,27 +1561,32 @@ function TappaChain({tappe, data, tab, budget, onDelete, onUpdateBudget, onEdit,
     // Aggiungi il checkout di QUESTA tappa: si trova come pagamentoCheckoutPrev
     // sul primo giorno della tappa successiva (che ha prevIdTappa === t.idTappa)
     const nextSharedDay = data.find(d => d.prevIdTappa === t.idTappa && n(d.pagamentoCheckoutPrev) > 0);
-    const spesoTappa = spesoBase + (nextSharedDay ? n(nextSharedDay.pagamentoCheckoutPrev) : 0);
-
+    // Le spese di andata/ritorno hanno le loro card: non vanno nella tappa che occupa quel giorno
+    const viagK = d => n(d.gasolio)+n(d.pedaggi)+n(d.traghetto);
+    const vittoK = d => n(d.cena)+n(d.colazione);
+    let esclV = 0, esclC = 0;
+    [andataEx, ritornoEx].forEach(e=>{
+      if(!e) return;
+      const dd = data.find(d=>(d.date||"").slice(0,10)===(e.date||"").slice(0,10));
+      if(dd && dd.idTappa===t.idTappa){ esclV += viagK(e); esclC += vittoK(e); }
+    });
+    const spesoTappa = spesoBase + (nextSharedDay ? n(nextSharedDay.pagamentoCheckoutPrev) : 0) - esclV - esclC;
+    const detViaggio = tappaGiorni.reduce((a,d)=>a+viagK(d),0) - esclV;
+    const detVitto   = tappaGiorni.reduce((a,d)=>a+vittoK(d)+n(d.spesa)+n(d.extraVar),0) - esclC;
+    const detStruttura = spesoTappa - detViaggio - detVitto;
     const residuo = disponibile - spesoTappa;
     riporto = residuo;
-    return { t, ti, allocato, prevRiporto, disponibile, spesoTappa, residuo };
+    return { t, ti, allocato, prevRiporto, disponibile, spesoTappa, residuo, detViaggio, detVitto, detStruttura };
   });
 
   return (
     <div style={{marginBottom:16}}>
       <div className="section-title">Tappe {tab}</div>
-      {onAndata&&(()=>{
-        const d0 = data[0];
-        const nrm = x=>(x||"").slice(0,10);
-        const blocked = !!d0 && tappe.some(t=>nrm(t.startDate)===nrm(d0.date));
-        return <SpeseExtraCard icon="🚀" title="Spese di andata" day={d0} budget={andataBudget}
-          on={andataOn} onToggle={onToggleAndata} onOpen={onAndata} onBudget={onUpdateAndataBudget}
-          blocked={blocked} blockedMsg="⚠️ Una tappa inizia già il primo giorno del viaggio: aggiungi un giorno prima della partenza per registrare l'andata."/>;
-      })()}
+      {onAndata&&<SpeseExtraCard icon="🚀" title="Spese di andata" ex={andataEx} budget={andataBudget}
+          on={andataOn} onToggle={onToggleAndata} onOpen={onAndata} onBudget={onUpdateAndataBudget}/>}
       {andataOn&&<div style={{fontSize:11,color:'var(--text3)',textAlign:'center',padding:'2px 0'}}>↓ tappe</div>}
       <div className="tappa-chain">
-        {chain.map(({t, ti, allocato, prevRiporto, disponibile, spesoTappa, residuo}) => {
+        {chain.map(({t, ti, allocato, prevRiporto, disponibile, spesoTappa, residuo, detViaggio, detVitto, detStruttura}) => {
           const hasAllocato = allocato > 0;
           return (
             <div key={t.id}>
@@ -1604,6 +1641,13 @@ function TappaChain({tappe, data, tab, budget, onDelete, onUpdateBudget, onEdit,
                         : <span className="tbc-val muted">—</span>}
                   </div>
                 </div>
+                {spesoTappa>0&&(
+                  <div style={{display:'flex',gap:12,padding:'6px 14px 10px',flexWrap:'wrap',fontSize:11,color:'var(--text3)',borderTop:'1px solid var(--border)'}}>
+                    <span>🏕️ struttura €{fmt2(detStruttura)}</span>
+                    {detViaggio>0&&<span>🚗 viaggio €{fmt2(detViaggio)}</span>}
+                    {detVitto>0&&<span>🍽️ vitto €{fmt2(detVitto)}</span>}
+                  </div>
+                )}
               </div>
             </div>
           );
@@ -1613,7 +1657,7 @@ function TappaChain({tappe, data, tab, budget, onDelete, onUpdateBudget, onEdit,
       {/* Card Spese di ritorno */}
       {onRientro&&(<>
         {rientroOn&&<div style={{fontSize:11,color:'var(--text3)',textAlign:'center',padding:'2px 0'}}>↓ spese di ritorno</div>}
-        <SpeseExtraCard icon="🏁" title="Spese di ritorno" day={data[data.length-1]} budget={rientroBudget}
+        <SpeseExtraCard icon="🏁" title="Spese di ritorno" ex={ritornoEx} budget={rientroBudget}
           on={rientroOn} onToggle={onToggleRientro} onOpen={onRientro} onBudget={onUpdateRientroBudget}/>
       </>)}
 
@@ -2246,24 +2290,25 @@ function FillDaysModal({data, onApply, onClose}){
   );
 }
 
-// ── RientroModal ─────────────────────────────────────────────────────────────
+// ── RientroModal (andata / ritorno) ───────────────────────────────────────────
 function RientroModal({viaggio, tab, onClose, onSave, mode="rientro"}){
   const isAndata = mode==="andata";
+  const kind = isAndata ? "andata" : "ritorno";
   const consumoMedio = n(viaggio.consumoMedio);
   const days = viaggio[tab]||[];
-  const lastDay = isAndata ? days[0] : days[days.length-1];
+  const cur = getExtra(viaggio, kind, days, tab);
+  const defDate = isAndata ? (days[0]?.date||"") : (days[days.length-1]?.date||"");
   const [f,setF] = React.useState({
-    km:         n(lastDay?.km)||0,
-    gasolio:    n(lastDay?.gasolio)||0,
-    pedaggi:    n(lastDay?.pedaggi)||0,
-    traghetto:  n(lastDay?.traghetto)||0,
-    cena:       n(lastDay?.cena)||0,
-    colazione:  n(lastDay?.colazione)||0,
+    date:       cur?.date || defDate,
+    km:         n(cur?.km)||0,
+    gasolio:    n(cur?.gasolio)||0,
+    pedaggi:    n(cur?.pedaggi)||0,
+    traghetto:  n(cur?.traghetto)||0,
+    cena:       n(cur?.cena)||0,
+    colazione:  n(cur?.colazione)||0,
     prezzoLitro:0,
   });
   const u=(k,v)=>setF(p=>({...p,[k]:v}));
-  const nrm = x=>(x||"").slice(0,10);
-  const andataBloccata = isAndata && !!lastDay && (days.some(d=>d.idTappa) && days[0].idTappa);
   const litriStimati = consumoMedio>0&&n(f.km)>0 ? n(f.km)*consumoMedio/100 : 0;
   const costoStimato = litriStimati>0&&n(f.prezzoLitro)>0 ? litriStimati*n(f.prezzoLitro) : 0;
   const onKmChange = v => {
@@ -2276,20 +2321,42 @@ function RientroModal({viaggio, tab, onClose, onSave, mode="rientro"}){
     if(litriStimati>0&&v>0) setF(p=>({...p,prezzoLitro:v,gasolio:roundTo10(litriStimati*v)}));
   };
   const save = () => {
-    const lastIdx = isAndata ? 0 : days.length-1;
+    const nrm = x=>(x||"").slice(0,10);
+    // 1) togli dal giorno le vecchie spese di questa voce (stored o vecchio formato)
     const copy = {...viaggio,[tab]:[...days]};
-    copy[tab][lastIdx]={...copy[tab][lastIdx],
-      km:n(f.km), gasolio:n(f.gasolio), pedaggi:n(f.pedaggi),
-      traghetto:n(f.traghetto), cena:n(f.cena), colazione:n(f.colazione)};
+    if(cur){
+      const oi = copy[tab].findIndex(d=>nrm(d.date)===nrm(cur.date));
+      if(oi>=0){
+        const d = {...copy[tab][oi]};
+        XK.forEach(k=>{ d[k]=Math.max(0,n(d[k])-n(cur[k])); });
+        d.km = Math.max(0,n(d.km)-n(cur.km));
+        copy[tab][oi]=d;
+      }
+    }
+    // 2) aggiungi le nuove sul giorno scelto
+    const ni = copy[tab].findIndex(d=>nrm(d.date)===nrm(f.date));
+    if(ni<0){ alert("Scegli una data compresa nel viaggio"); return; }
+    const nd = {...copy[tab][ni]};
+    XK.forEach(k=>{ nd[k]=n(nd[k])+n(f[k]); });
+    nd.km = n(nd.km)+n(f.km);
+    copy[tab][ni]=nd;
+    const ex = {date:nrm(f.date), km:n(f.km)};
+    XK.forEach(k=>{ ex[k]=n(f[k]); });
+    copy.extra = {...(viaggio.extra||{}), [tab]:{...((viaggio.extra||{})[tab]||{}), [kind]:ex}};
     onSave(copy);
     onClose();
   };
   return(
     <Modal title={isAndata?"🚀 Spese di andata":"🏁 Spese di ritorno"} onClose={onClose} width="480px">
-      <div style={{fontSize:11,color:'var(--text2)',marginBottom:12,background:'var(--card2)',borderRadius:8,padding:'8px 12px'}}>
-        Le spese vengono registrate nel <strong>{isAndata?'primo':'ultimo'} giorno del viaggio</strong> ({lastDay?fmtDate(lastDay.date):'—'}).
+      <div className="field" style={{marginBottom:12}}>
+        <label className="field-label">📅 Data {isAndata?"di andata":"di ritorno"}</label>
+        <select className="field-input" value={(f.date||"").slice(0,10)} onChange={e=>u("date",e.target.value)}>
+          {days.map(d=>(<option key={d.date} value={(d.date||"").slice(0,10)}>{fmtDate(d.date)}</option>))}
+        </select>
+        <span style={{fontSize:11,color:'var(--text3)',marginTop:4,display:'block'}}>
+          Le spese vengono sommate nella riga di questo giorno in tabella.
+        </span>
       </div>
-      {andataBloccata&&<div style={{fontSize:12,color:'var(--red)',marginBottom:12}}>⚠️ Il primo giorno appartiene già a una tappa. Per registrare l'andata aggiungi un giorno prima della partenza (o fai iniziare la tappa il giorno dopo).</div>}
       <div className="section-title" style={{marginBottom:8}}>🚗 Viaggio</div>
       <div className="form-grid" style={{gap:10,marginBottom:14}}>
         <div className="field">
@@ -2342,7 +2409,7 @@ function RientroModal({viaggio, tab, onClose, onSave, mode="rientro"}){
         </div>
       </div>
       <div className="btn-row">
-        <button className="btn-primary" disabled={andataBloccata} style={andataBloccata?{opacity:.4}:undefined} onClick={save}>✓ Salva</button>
+        <button className="btn-primary" onClick={save}>✓ Salva</button>
         <button className="btn" onClick={onClose}>Annulla</button>
       </div>
     </Modal>
@@ -2350,8 +2417,9 @@ function RientroModal({viaggio, tab, onClose, onSave, mode="rientro"}){
 }
 
 // ── Trip View ──────────────────────────────────────────────────────────────
-function TripView({viaggio, updateTrip, back, user, onShare, gruppiEsistenti=[], strutture=[], onUpdateStrutture, veicoli=[], onUpdateVeicoli}){
+function TripView({viaggio: viaggioOuter, updateTrip, back, user, onShare, gruppiEsistenti=[], strutture=[], onUpdateStrutture, veicoli=[], onUpdateVeicoli}){
   useBack(back);
+  const viaggio = viaggioOuter;
   const [tab, setTab]           = React.useState("preventivo");
   const [showTappa, setTappa]   = React.useState(false);
   const [editingTappa, setEditingTappa] = React.useState(null); // tappa object to edit
@@ -2381,6 +2449,7 @@ function TripView({viaggio, updateTrip, back, user, onShare, gruppiEsistenti=[],
   };
 
   const addTappa = form => {
+    const viaggio = stripExtras(viaggioOuter, tab);
     const norm = d => (d||"").slice(0,10);
     const sIdx = viaggio[tab].findIndex(d=>norm(d.date)===norm(form.startDate));
     const eIdx = viaggio[tab].findIndex(d=>norm(d.date)===norm(form.endDate));
@@ -2422,11 +2491,12 @@ function TripView({viaggio, updateTrip, back, user, onShare, gruppiEsistenti=[],
       copy[tab][sIdx]={...copy[tab][sIdx], traghetto: n(copy[tab][sIdx].traghetto) + n(form.costoTraghetto)};
 
     copy.tappe.push({...form,id:Date.now(),target:tab,idTappa:idT});
-    updateTrip(copy);
+    updateTrip(applyExtras(copy, tab));
     setTappa(false);
   };
 
   const removeTappa = (tappa) => {
+    const viaggio = stripExtras(viaggioOuter, tab);
     const norm = d => (d||"").slice(0,10);
     const copy = {...viaggio,[tab]:[...viaggio[tab]],tappe:(viaggio.tappe||[]).filter(t=>t.id!==tappa.id)};
 
@@ -2464,10 +2534,11 @@ function TripView({viaggio, updateTrip, back, user, onShare, gruppiEsistenti=[],
       copy[tab][tappaStartIdx-1] = pd;
     }
 
-    updateTrip(copy);
+    updateTrip(applyExtras(copy, tab));
   };
 
   const editTappaFn = (oldTappa, form) => {
+    const viaggio = stripExtras(viaggioOuter, tab);
     const norm = d => (d||"").slice(0,10);
     const sIdx = viaggio[tab].findIndex(d=>norm(d.date)===norm(form.startDate));
     const eIdx = viaggio[tab].findIndex(d=>norm(d.date)===norm(form.endDate));
@@ -2515,7 +2586,7 @@ function TripView({viaggio, updateTrip, back, user, onShare, gruppiEsistenti=[],
       if(wantGas2>0 && n(copy[tab][sIdx].gasolio)!==wantGas2) copy[tab][sIdx]={...copy[tab][sIdx], gasolio: wantGas2};
       if(wantPed2>0 && n(copy[tab][sIdx].pedaggi)!==wantPed2) copy[tab][sIdx]={...copy[tab][sIdx], pedaggi: wantPed2};
 
-      updateTrip(copy);
+      updateTrip(applyExtras(copy, tab));
       setEditingTappa(null);
       return;
     }
@@ -2573,7 +2644,7 @@ function TripView({viaggio, updateTrip, back, user, onShare, gruppiEsistenti=[],
     if(n(form.costoCarburante)>0) copy[tab][sIdx]={...copy[tab][sIdx], gasolio:  n(form.costoCarburante)};
     if(n(form.pedaggi)>0)         copy[tab][sIdx]={...copy[tab][sIdx], pedaggi:  n(form.pedaggi)};
     if(n(form.costoTraghetto)>0)  copy[tab][sIdx]={...copy[tab][sIdx], traghetto:n(form.costoTraghetto)};
-    updateTrip(copy);
+    updateTrip(applyExtras(copy, tab));
     setEditingTappa(null);
   };
 
@@ -2643,8 +2714,10 @@ function TripView({viaggio, updateTrip, back, user, onShare, gruppiEsistenti=[],
             onAndata={()=>setShowAndata(true)}
             andataBudget={n(viaggio.andataBudget||0)}
             onUpdateAndataBudget={val=>updateTrip({...viaggio,andataBudget:val})}
-            andataOn={viaggio.andataOn===true||(viaggio.andataOn===undefined&&(n(viaggio.andataBudget)>0||n(data[0]?.gasolio)+n(data[0]?.pedaggi)+n(data[0]?.traghetto)+n(data[0]?.cena)+n(data[0]?.colazione)>0))}
+            andataOn={viaggio.andataOn===true||(viaggio.andataOn===undefined&&(n(viaggio.andataBudget)>0||(viaggio.extra&&viaggio.extra[tab]&&viaggio.extra[tab].andata&&xSpesa(viaggio.extra[tab].andata)>0)))}
             onToggleAndata={v=>updateTrip({...viaggio,andataOn:v})}
+            andataEx={getExtra(viaggio,'andata',data,tab)}
+            ritornoEx={getExtra(viaggio,'ritorno',data,tab)}
           />
         )}
 
@@ -4607,7 +4680,7 @@ function DispensaView({dispensa, dispensaId, updateDispensa, user, onBack}){
         </button>
       </div>
       <div style={{marginTop:24,textAlign:'center',color:'var(--text3)',fontSize:11}}>
-        CamperHub v11.3 · Firebase · GitHub Pages
+        CamperHub v11.5 · Firebase · GitHub Pages
       </div>
     </div>
   );
@@ -5163,7 +5236,7 @@ function App(){
   return(
     <div>
       <div className="app-header">
-        <div className="logo">🚐 <strong>CamperHub</strong> <span>v11.3</span></div>
+        <div className="logo">🚐 <strong>CamperHub</strong> <span>v11.5</span></div>
         <div className="header-actions">
           <button className="btn-icon" onClick={toggleTheme} title={theme==='dark'?'Tema chiaro':'Tema scuro'}
             style={{fontSize:16}}>
