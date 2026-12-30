@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>🚐 CamperHub v11.2</title>
+<title>🚐 CamperHub v11.3</title>
 <link rel="manifest" href="manifest.json"/>
 <meta name="theme-color" content="#0c1210"/>
 <meta name="apple-mobile-web-app-capable" content="yes"/>
@@ -1434,8 +1434,72 @@ function DayModal({dayIndex, data, budget, onClose, onChange, consumoMedio, prez
 }
 
 // ── Tappa Chain ────────────────────────────────────────────────────────────
-function TappaChain({tappe, data, tab, budget, onDelete, onUpdateBudget, onEdit, onRientro, rientroBudget=0, onUpdateRientroBudget}){
-  const totalAllocato = tappe.reduce((a,t)=>a+n(t.budgetAllocato),0) + rientroBudget;
+// ── SpeseExtraCard: card andata / ritorno con selettore ─────────────────────
+function SpeseExtraCard({icon,title,day,budget,on,onToggle,onOpen,onBudget,blocked,blockedMsg}){
+  const sp = day ? n(day.gasolio)+n(day.pedaggi)+n(day.traghetto)+n(day.cena)+n(day.colazione) : 0;
+  const residuo = budget - sp;
+  const Switch = (
+    <div onClick={e=>{e.stopPropagation(); onToggle(!on);}}
+      style={{width:44,height:26,borderRadius:13,flexShrink:0,cursor:'pointer',position:'relative',
+        background:on?'var(--primary)':'var(--card2)',border:'1px solid var(--border)',transition:'background .2s'}}>
+      <div style={{position:'absolute',top:2,left:on?20:2,width:20,height:20,borderRadius:10,
+        background:'#fff',boxShadow:'0 1px 3px rgba(0,0,0,.35)',transition:'left .2s'}}/>
+    </div>
+  );
+  return(
+    <div className="card-sm" style={{padding:0,overflow:'hidden',marginTop:4,marginBottom:4,
+      border:on?'1px dashed var(--primary-dim)':'1px dashed var(--border)',opacity:on?1:.85}}>
+      <div style={{display:'flex',alignItems:'center',gap:10,padding:'10px 14px',cursor:on?'pointer':'default'}}
+        onClick={on?onOpen:undefined}>
+        <span style={{fontSize:20}}>{icon}</span>
+        <div style={{flex:1}}>
+          <div style={{fontSize:13,fontWeight:700,color:on?'var(--primary)':'var(--text2)'}}>{title}</div>
+          {on&&<div style={{fontSize:11,color:'var(--text3)'}}>
+            {day?fmtDate(day.date):'—'} · tocca per modificare
+          </div>}
+          {!on&&sp>0&&<div style={{fontSize:11,color:'var(--text3)'}}>€{fmt2(sp)} registrati (nascosti)</div>}
+        </div>
+        {Switch}
+      </div>
+      {on&&(<>
+        <div className="tappa-budget-bar">
+          <div className="tappa-budget-cell">
+            <span className="tbc-label">Allocato</span>
+            <input className="tappa-budget-input" type="number" autoComplete="off" data-form-type="other"
+              value={budget===0?"":budget} placeholder="—"
+              onFocus={e=>e.target.select()}
+              onChange={e=>onBudget&&onBudget(e.target.value===""?0:+e.target.value)}/>
+          </div>
+          <div className="tappa-budget-cell">
+            <span className="tbc-label">Disponibile</span>
+            {budget>0?<span className="tbc-val primary">€{fmt2(budget)}</span>:<span className="tbc-val muted">—</span>}
+          </div>
+          <div className="tappa-budget-cell">
+            <span className="tbc-label">Speso</span>
+            <span className={`tbc-val${sp>0?" accent":""}`}>{sp>0?`€${fmt2(sp)}`:"—"}</span>
+          </div>
+          <div className="tappa-budget-cell">
+            <span className="tbc-label">Residuo</span>
+            {budget>0&&sp>0?<span className={`tbc-val ${residuo>=0?"pos":"neg"}`}>€{fmt2(residuo)}</span>:<span className="tbc-val muted">—</span>}
+          </div>
+        </div>
+        {sp>0&&(
+          <div style={{display:'flex',gap:10,padding:'0 14px 10px',flexWrap:'wrap'}}>
+            {n(day.gasolio)>0&&<span style={{fontSize:11,color:'var(--text3)'}}>⛽ €{day.gasolio}</span>}
+            {n(day.pedaggi)>0&&<span style={{fontSize:11,color:'var(--text3)'}}>🛣️ €{day.pedaggi}</span>}
+            {n(day.traghetto)>0&&<span style={{fontSize:11,color:'var(--text3)'}}>🚢 €{day.traghetto}</span>}
+            {n(day.cena)>0&&<span style={{fontSize:11,color:'var(--text3)'}}>🍽️ €{day.cena}</span>}
+            {n(day.colazione)>0&&<span style={{fontSize:11,color:'var(--text3)'}}>☕ €{day.colazione}</span>}
+          </div>
+        )}
+        {blocked&&<div style={{fontSize:11,color:'var(--red)',padding:'0 14px 10px'}}>{blockedMsg}</div>}
+      </>)}
+    </div>
+  );
+}
+
+function TappaChain({tappe, data, tab, budget, onDelete, onUpdateBudget, onEdit, onRientro, rientroBudget=0, onUpdateRientroBudget, rientroOn=true, onToggleRientro, onAndata, andataBudget=0, onUpdateAndataBudget, andataOn=false, onToggleAndata}){
+  const totalAllocato = tappe.reduce((a,t)=>a+n(t.budgetAllocato),0) + (rientroOn?rientroBudget:0) + (andataOn?andataBudget:0);
   const nonAllocato   = budget - totalAllocato;
   // Ordina tappe per data check-in
   const tappeOrd = [...tappe].sort((a,b)=>(a.startDate||'')>(b.startDate||'')?1:-1);
@@ -1475,6 +1539,15 @@ function TappaChain({tappe, data, tab, budget, onDelete, onUpdateBudget, onEdit,
   return (
     <div style={{marginBottom:16}}>
       <div className="section-title">Tappe {tab}</div>
+      {onAndata&&(()=>{
+        const d0 = data[0];
+        const nrm = x=>(x||"").slice(0,10);
+        const blocked = !!d0 && tappe.some(t=>nrm(t.startDate)===nrm(d0.date));
+        return <SpeseExtraCard icon="🚀" title="Spese di andata" day={d0} budget={andataBudget}
+          on={andataOn} onToggle={onToggleAndata} onOpen={onAndata} onBudget={onUpdateAndataBudget}
+          blocked={blocked} blockedMsg="⚠️ Una tappa inizia già il primo giorno del viaggio: aggiungi un giorno prima della partenza per registrare l'andata."/>;
+      })()}
+      {andataOn&&<div style={{fontSize:11,color:'var(--text3)',textAlign:'center',padding:'2px 0'}}>↓ tappe</div>}
       <div className="tappa-chain">
         {chain.map(({t, ti, allocato, prevRiporto, disponibile, spesoTappa, residuo}) => {
           const hasAllocato = allocato > 0;
@@ -1537,73 +1610,12 @@ function TappaChain({tappe, data, tab, budget, onDelete, onUpdateBudget, onEdit,
         })}
       </div>
 
-      {/* Card Spese di rientro */}
-      {onRientro&&(()=>{
-        const lastDay = data[data.length-1];
-        const rSpeso = lastDay ? n(lastDay.gasolio)+n(lastDay.pedaggi)+n(lastDay.traghetto)+n(lastDay.cena)+n(lastDay.colazione)+n(lastDay.km&&0) : 0;
-        // km non è una spesa monetaria, lo escludiamo dal totale
-        const rSpesoVal = lastDay ? n(lastDay.gasolio)+n(lastDay.pedaggi)+n(lastDay.traghetto)+n(lastDay.cena)+n(lastDay.colazione) : 0;
-        const hasRientro = rSpesoVal > 0 || rientroBudget > 0;
-        const rDisponibile = rientroBudget;
-        const rResiduo = rientroBudget - rSpesoVal;
-        return(
-          <div style={{marginTop:4}}>
-            {hasRientro&&<div style={{fontSize:11,color:'var(--text3)',textAlign:'center',padding:'2px 0'}}>
-              ↓ spese di rientro
-            </div>}
-            <div className="card-sm" style={{padding:0,overflow:'hidden',
-              border:'1px dashed var(--primary-dim)'}}>
-              <div style={{display:'flex',alignItems:'center',gap:10,padding:'10px 14px',cursor:'pointer'}}
-                onClick={onRientro}>
-                <span style={{fontSize:20}}>🏁</span>
-                <div style={{flex:1}}>
-                  <div style={{fontSize:13,fontWeight:700,color:'var(--primary)'}}>Spese di rientro</div>
-                  <div style={{fontSize:11,color:'var(--text3)'}}>
-                    {lastDay?fmtDate(lastDay.date):'ultimo giorno'} · tocca per modificare
-                  </div>
-                </div>
-              </div>
-              {/* Budget row — uguale alle tapppe */}
-              <div className="tappa-budget-bar">
-                <div className="tappa-budget-cell">
-                  <span className="tbc-label">Allocato</span>
-                  <input className="tappa-budget-input" type="number"
-                    value={rientroBudget===0?"":rientroBudget} placeholder="—"
-                    onFocus={e=>e.target.select()}
-                    onChange={e=>onUpdateRientroBudget&&onUpdateRientroBudget(e.target.value===""?0:+e.target.value)}/>
-                </div>
-                <div className="tappa-budget-cell">
-                  <span className="tbc-label">Disponibile</span>
-                  {rientroBudget>0
-                    ?<span className="tbc-val primary">€{fmt2(rDisponibile)}</span>
-                    :<span className="tbc-val muted">—</span>}
-                </div>
-                <div className="tappa-budget-cell">
-                  <span className="tbc-label">Speso</span>
-                  <span className={`tbc-val${rSpesoVal>0?" accent":""}`}>
-                    {rSpesoVal>0?`€${fmt2(rSpesoVal)}`:"—"}
-                  </span>
-                </div>
-                <div className="tappa-budget-cell">
-                  <span className="tbc-label">Residuo</span>
-                  {rientroBudget>0&&rSpesoVal>0
-                    ?<span className={`tbc-val ${rResiduo>=0?"pos":"neg"}`}>€{fmt2(rResiduo)}</span>
-                    :<span className="tbc-val muted">—</span>}
-                </div>
-              </div>
-              {rSpesoVal>0&&(
-                <div style={{display:'flex',gap:10,padding:'0 14px 10px',flexWrap:'wrap'}}>
-                  {n(lastDay.gasolio)>0&&<span style={{fontSize:11,color:'var(--text3)'}}>⛽ €{lastDay.gasolio}</span>}
-                  {n(lastDay.pedaggi)>0&&<span style={{fontSize:11,color:'var(--text3)'}}>🛣️ €{lastDay.pedaggi}</span>}
-                  {n(lastDay.traghetto)>0&&<span style={{fontSize:11,color:'var(--text3)'}}>🚢 €{lastDay.traghetto}</span>}
-                  {n(lastDay.cena)>0&&<span style={{fontSize:11,color:'var(--text3)'}}>🍽️ €{lastDay.cena}</span>}
-                  {n(lastDay.colazione)>0&&<span style={{fontSize:11,color:'var(--text3)'}}>☕ €{lastDay.colazione}</span>}
-                </div>
-              )}
-            </div>
-          </div>
-        );
-      })()}
+      {/* Card Spese di ritorno */}
+      {onRientro&&(<>
+        {rientroOn&&<div style={{fontSize:11,color:'var(--text3)',textAlign:'center',padding:'2px 0'}}>↓ spese di ritorno</div>}
+        <SpeseExtraCard icon="🏁" title="Spese di ritorno" day={data[data.length-1]} budget={rientroBudget}
+          on={rientroOn} onToggle={onToggleRientro} onOpen={onRientro} onBudget={onUpdateRientroBudget}/>
+      </>)}
 
       {totalAllocato > 0 && (
         <div className="budget-unallocated">
@@ -2235,10 +2247,11 @@ function FillDaysModal({data, onApply, onClose}){
 }
 
 // ── RientroModal ─────────────────────────────────────────────────────────────
-function RientroModal({viaggio, tab, onClose, onSave}){
+function RientroModal({viaggio, tab, onClose, onSave, mode="rientro"}){
+  const isAndata = mode==="andata";
   const consumoMedio = n(viaggio.consumoMedio);
   const days = viaggio[tab]||[];
-  const lastDay = days[days.length-1];
+  const lastDay = isAndata ? days[0] : days[days.length-1];
   const [f,setF] = React.useState({
     km:         n(lastDay?.km)||0,
     gasolio:    n(lastDay?.gasolio)||0,
@@ -2249,6 +2262,8 @@ function RientroModal({viaggio, tab, onClose, onSave}){
     prezzoLitro:0,
   });
   const u=(k,v)=>setF(p=>({...p,[k]:v}));
+  const nrm = x=>(x||"").slice(0,10);
+  const andataBloccata = isAndata && !!lastDay && (days.some(d=>d.idTappa) && days[0].idTappa);
   const litriStimati = consumoMedio>0&&n(f.km)>0 ? n(f.km)*consumoMedio/100 : 0;
   const costoStimato = litriStimati>0&&n(f.prezzoLitro)>0 ? litriStimati*n(f.prezzoLitro) : 0;
   const onKmChange = v => {
@@ -2261,7 +2276,7 @@ function RientroModal({viaggio, tab, onClose, onSave}){
     if(litriStimati>0&&v>0) setF(p=>({...p,prezzoLitro:v,gasolio:roundTo10(litriStimati*v)}));
   };
   const save = () => {
-    const lastIdx = days.length-1;
+    const lastIdx = isAndata ? 0 : days.length-1;
     const copy = {...viaggio,[tab]:[...days]};
     copy[tab][lastIdx]={...copy[tab][lastIdx],
       km:n(f.km), gasolio:n(f.gasolio), pedaggi:n(f.pedaggi),
@@ -2270,10 +2285,11 @@ function RientroModal({viaggio, tab, onClose, onSave}){
     onClose();
   };
   return(
-    <Modal title="🏁 Spese di rientro" onClose={onClose} width="480px">
+    <Modal title={isAndata?"🚀 Spese di andata":"🏁 Spese di ritorno"} onClose={onClose} width="480px">
       <div style={{fontSize:11,color:'var(--text2)',marginBottom:12,background:'var(--card2)',borderRadius:8,padding:'8px 12px'}}>
-        Le spese vengono registrate nell'<strong>ultimo giorno del viaggio</strong> ({lastDay?fmtDate(lastDay.date):'—'}).
+        Le spese vengono registrate nel <strong>{isAndata?'primo':'ultimo'} giorno del viaggio</strong> ({lastDay?fmtDate(lastDay.date):'—'}).
       </div>
+      {andataBloccata&&<div style={{fontSize:12,color:'var(--red)',marginBottom:12}}>⚠️ Il primo giorno appartiene già a una tappa. Per registrare l'andata aggiungi un giorno prima della partenza (o fai iniziare la tappa il giorno dopo).</div>}
       <div className="section-title" style={{marginBottom:8}}>🚗 Viaggio</div>
       <div className="form-grid" style={{gap:10,marginBottom:14}}>
         <div className="field">
@@ -2326,7 +2342,7 @@ function RientroModal({viaggio, tab, onClose, onSave}){
         </div>
       </div>
       <div className="btn-row">
-        <button className="btn-primary" onClick={save}>✓ Salva rientro</button>
+        <button className="btn-primary" disabled={andataBloccata} style={andataBloccata?{opacity:.4}:undefined} onClick={save}>✓ Salva</button>
         <button className="btn" onClick={onClose}>Annulla</button>
       </div>
     </Modal>
@@ -2348,6 +2364,7 @@ function TripView({viaggio, updateTrip, back, user, onShare, gruppiEsistenti=[],
   const [viewMode, setViewMode] = React.useState("panoramica");
   const [showFillDays, setShowFillDays] = React.useState(false);
   const [showRientro, setShowRientro] = React.useState(false);
+  const [showAndata, setShowAndata] = React.useState(false);
   const data = viaggio[tab];
 
   const fillDays = (cat, amount, indices) => {
@@ -2621,6 +2638,13 @@ function TripView({viaggio, updateTrip, back, user, onShare, gruppiEsistenti=[],
             onRientro={()=>setShowRientro(true)}
             rientroBudget={n(viaggio.rientroBudget||0)}
             onUpdateRientroBudget={val=>updateTrip({...viaggio,rientroBudget:val})}
+            rientroOn={viaggio.rientroOn!==false}
+            onToggleRientro={v=>updateTrip({...viaggio,rientroOn:v})}
+            onAndata={()=>setShowAndata(true)}
+            andataBudget={n(viaggio.andataBudget||0)}
+            onUpdateAndataBudget={val=>updateTrip({...viaggio,andataBudget:val})}
+            andataOn={viaggio.andataOn===true||(viaggio.andataOn===undefined&&(n(viaggio.andataBudget)>0||n(data[0]?.gasolio)+n(data[0]?.pedaggi)+n(data[0]?.traghetto)+n(data[0]?.cena)+n(data[0]?.colazione)>0))}
+            onToggleAndata={v=>updateTrip({...viaggio,andataOn:v})}
           />
         )}
 
@@ -2688,6 +2712,7 @@ function TripView({viaggio, updateTrip, back, user, onShare, gruppiEsistenti=[],
       {showTappa && <TappaModal viaggio={viaggio} strutture={strutture} onAddStruttura={(nome,cb)=>{const ns={id:'st_'+Date.now(),nome,piazzola:0,costoPersona:0,elettricita:0,moto:0,soggiorno:0,doccia:0,note:''};if(onUpdateStrutture)onUpdateStrutture([...strutture,ns]);cb(ns);}} onClose={()=>setTappa(false)} onSave={addTappa}/>}
       {editingTappa && <TappaModal viaggio={viaggio} strutture={strutture} initial={editingTappa} onAddStruttura={(nome,cb)=>{const ns={id:'st_'+Date.now(),nome,piazzola:0,costoPersona:0,elettricita:0,moto:0,soggiorno:0,doccia:0,note:''};if(onUpdateStrutture)onUpdateStrutture([...strutture,ns]);cb(ns);}} onClose={()=>setEditingTappa(null)} onSave={form=>editTappaFn(editingTappa,form)}/>}
       {showFillDays && <FillDaysModal data={data} onApply={fillDays} onClose={()=>setShowFillDays(false)}/>}
+      {showAndata && <RientroModal mode="andata" viaggio={viaggio} tab={tab} onSave={updateTrip} onClose={()=>setShowAndata(false)}/>}
       {showRientro && <RientroModal viaggio={viaggio} tab={tab} onSave={updateTrip} onClose={()=>setShowRientro(false)}/>}
       {showEdit  && <TripFormModal initial={viaggio} title="Modifica viaggio" veicoli={veicoli} sottogruppiMap={{}}
         onAddVeicolo={(nome,cb)=>{const nv={id:'veh_'+Date.now(),nome,icona:'🚐',consumoMedio:0,note:''};if(onUpdateVeicoli)onUpdateVeicoli([...veicoli,nv]);cb(nv);}}
@@ -4582,7 +4607,7 @@ function DispensaView({dispensa, dispensaId, updateDispensa, user, onBack}){
         </button>
       </div>
       <div style={{marginTop:24,textAlign:'center',color:'var(--text3)',fontSize:11}}>
-        CamperHub v11.2 · Firebase · GitHub Pages
+        CamperHub v11.3 · Firebase · GitHub Pages
       </div>
     </div>
   );
@@ -5138,7 +5163,7 @@ function App(){
   return(
     <div>
       <div className="app-header">
-        <div className="logo">🚐 <strong>CamperHub</strong> <span>v11.2</span></div>
+        <div className="logo">🚐 <strong>CamperHub</strong> <span>v11.3</span></div>
         <div className="header-actions">
           <button className="btn-icon" onClick={toggleTheme} title={theme==='dark'?'Tema chiaro':'Tema scuro'}
             style={{fontSize:16}}>
