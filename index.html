@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>🚐 CamperHub v11.5</title>
+<title>🚐 CamperHub v11.6</title>
 <link rel="manifest" href="manifest.json"/>
 <meta name="theme-color" content="#0c1210"/>
 <meta name="apple-mobile-web-app-capable" content="yes"/>
@@ -1444,9 +1444,20 @@ function getExtra(v, kind, days, tab){
   const d = kind==="andata" ? (days||[])[0] : (days||[])[(days||[]).length-1];
   if(!d) return null;
   if(kind==="andata" && d.idTappa) return null; // il primo giorno e' di una tappa: non e' andata
-  const r = {date:d.date, km:n(d.km), legacy:true};
+  const r = {date:d.date, km:n(d.km), velocita:n(d.velocita), legacy:true};
   XK.forEach(k=>{ r[k]=n(d[k]); });
   return r;
+}
+const r2 = x => Math.round(x*100)/100;
+function addToDay(d0, e, sign){
+  const d = {...d0};
+  XK.forEach(k=>{ d[k] = Math.max(0, n(d[k]) + sign*n(e[k])); });
+  const km0=n(d0.km), v0=n(d0.velocita), ke=n(e.km), ve=n(e.velocita);
+  const t0 = v0>0 ? km0/v0 : 0, te = ve>0 ? ke/ve : 0;
+  const km1 = Math.max(0, km0 + sign*ke), t1 = Math.max(0, t0 + sign*te);
+  d.km = km1;
+  if(t1>0 && km1>0) d.velocita = r2(km1/t1);
+  return d;
 }
 function shiftExtras(v, tab, sign){
   if(!v || !v.extra || !v.extra[tab]) return v;
@@ -1456,10 +1467,7 @@ function shiftExtras(v, tab, sign){
     if(!e || !e.date) return;
     const i = days.findIndex(d=>(d.date||"").slice(0,10)===(e.date||"").slice(0,10));
     if(i<0) return;
-    const d = {...days[i]};
-    XK.forEach(k=>{ d[k] = Math.max(0, n(d[k]) + sign*n(e[k])); });
-    d.km = Math.max(0, n(d.km) + sign*n(e.km));
-    days[i] = d;
+    days[i] = addToDay(days[i], e, sign);
   });
   return {...v, [tab]:days};
 }
@@ -2301,6 +2309,7 @@ function RientroModal({viaggio, tab, onClose, onSave, mode="rientro"}){
   const [f,setF] = React.useState({
     date:       cur?.date || defDate,
     km:         n(cur?.km)||0,
+    velocita:   n(cur?.velocita)||0,
     gasolio:    n(cur?.gasolio)||0,
     pedaggi:    n(cur?.pedaggi)||0,
     traghetto:  n(cur?.traghetto)||0,
@@ -2326,21 +2335,13 @@ function RientroModal({viaggio, tab, onClose, onSave, mode="rientro"}){
     const copy = {...viaggio,[tab]:[...days]};
     if(cur){
       const oi = copy[tab].findIndex(d=>nrm(d.date)===nrm(cur.date));
-      if(oi>=0){
-        const d = {...copy[tab][oi]};
-        XK.forEach(k=>{ d[k]=Math.max(0,n(d[k])-n(cur[k])); });
-        d.km = Math.max(0,n(d.km)-n(cur.km));
-        copy[tab][oi]=d;
-      }
+      if(oi>=0) copy[tab][oi] = addToDay(copy[tab][oi], cur, -1);
     }
     // 2) aggiungi le nuove sul giorno scelto
     const ni = copy[tab].findIndex(d=>nrm(d.date)===nrm(f.date));
     if(ni<0){ alert("Scegli una data compresa nel viaggio"); return; }
-    const nd = {...copy[tab][ni]};
-    XK.forEach(k=>{ nd[k]=n(nd[k])+n(f[k]); });
-    nd.km = n(nd.km)+n(f.km);
-    copy[tab][ni]=nd;
-    const ex = {date:nrm(f.date), km:n(f.km)};
+    copy[tab][ni] = addToDay(copy[tab][ni], f, +1);
+    const ex = {date:nrm(f.date), km:n(f.km), velocita:n(f.velocita)};
     XK.forEach(k=>{ ex[k]=n(f[k]); });
     copy.extra = {...(viaggio.extra||{}), [tab]:{...((viaggio.extra||{})[tab]||{}), [kind]:ex}};
     onSave(copy);
@@ -2365,9 +2366,20 @@ function RientroModal({viaggio, tab, onClose, onSave, mode="rientro"}){
             onFocus={e=>e.target.select()} onChange={e=>onKmChange(+e.target.value||0)}/>
         </div>
         <div className="field">
+          <label className="field-label">Velocità media km/h</label>
+          <input type="number" className="field-input" autoComplete="off" data-form-type="other" value={f.velocita||""} placeholder="es. 80"
+            onFocus={e=>e.target.select()} onChange={e=>u("velocita",+e.target.value||0)}/>
+        </div>
+        <div className="field">
           <label className="field-label">Prezzo diesel €/litro</label>
           <input type="number" className="field-input" autoComplete="off" data-form-type="other" value={f.prezzoLitro||""} placeholder="es. 1.72"
             onFocus={e=>e.target.select()} onChange={e=>onPrezzoLitro(+e.target.value||0)}/>
+        </div>
+        <div className="field">
+          <label className="field-label">⏱️ Tempo guida</label>
+          <div className="field-input" style={{display:'flex',alignItems:'center',fontWeight:700,color:'var(--accent)'}}>
+            {n(f.km)>0&&n(f.velocita)>0 ? (()=>{const h=n(f.km)/n(f.velocita);const hh=Math.floor(h);const mm=Math.round((h-hh)*60);return `${hh}h ${String(mm).padStart(2,'0')}m`;})() : "—"}
+          </div>
         </div>
         {litriStimati>0&&(
           <div className="field" style={{gridColumn:'1/-1'}}>
@@ -4680,7 +4692,7 @@ function DispensaView({dispensa, dispensaId, updateDispensa, user, onBack}){
         </button>
       </div>
       <div style={{marginTop:24,textAlign:'center',color:'var(--text3)',fontSize:11}}>
-        CamperHub v11.5 · Firebase · GitHub Pages
+        CamperHub v11.6 · Firebase · GitHub Pages
       </div>
     </div>
   );
@@ -5236,7 +5248,7 @@ function App(){
   return(
     <div>
       <div className="app-header">
-        <div className="logo">🚐 <strong>CamperHub</strong> <span>v11.5</span></div>
+        <div className="logo">🚐 <strong>CamperHub</strong> <span>v11.6</span></div>
         <div className="header-actions">
           <button className="btn-icon" onClick={toggleTheme} title={theme==='dark'?'Tema chiaro':'Tema scuro'}
             style={{fontSize:16}}>
