@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>🚐 CamperHub v11.6</title>
+<title>🚐 CamperHub v11.7</title>
 <link rel="manifest" href="manifest.json"/>
 <meta name="theme-color" content="#0c1210"/>
 <meta name="apple-mobile-web-app-capable" content="yes"/>
@@ -3917,6 +3917,19 @@ function DispensaView({dispensa, dispensaId, updateDispensa, user, onBack}){
     const newVP = valProd.map(vp=>{const nv=vp.valigie.filter(x=>x.id!==id); return nv.length?{...vp,valigie:nv}:null;}).filter(Boolean);
     upd({valigie:valigie.filter(v=>v.id!==id), valigieProdotti:newVP}); setModal(null);
   };
+  const duplicaValigia = v => {
+    const nome = prompt('Nome della nuova valigia:', (v.nome||'Valigia')+' (copia)');
+    if(nome===null || !nome.trim()) return;
+    const newId = 'v_'+Date.now();
+    upd({
+      valigie: [...valigie, {...v, id:newId, nome:nome.trim(), active:true}],
+      valigieProdotti: valProd.map(vp=>{
+        const q = vp.valigie.find(x=>x.id===v.id);
+        return q ? {...vp, valigie:[...vp.valigie, {id:newId, qty:q.qty}]} : vp;
+      })
+    });
+    setExpandV(newId);
+  };
   const toggleVActive = id => upd({valigie: valigie.map(v=>v.id===id?{...v,active:v.active===false?true:false}:v)});
 
   const saveVP = vp => { upd({valigieProdotti: vp.id&&valProd.find(x=>x.id===vp.id) ? valProd.map(x=>x.id===vp.id?vp:x) : [...valProd,{...vp,id:'vp_'+Date.now()}]}); setModal(null); };
@@ -4328,6 +4341,8 @@ function DispensaView({dispensa, dispensaId, updateDispensa, user, onBack}){
                             color:isActive?'var(--primary)':'var(--text3)',cursor:'pointer'}}>
                           {isActive?'⚡':'○'}
                         </button>
+                        <button className="btn-icon btn-sm" title="Copia valigia" style={{color:'var(--primary)'}}
+                          onClick={e=>{e.stopPropagation();duplicaValigia(v);}}>📋</button>
                         <button className="btn-icon btn-sm" style={{color:'var(--primary)'}}
                           onClick={e=>{e.stopPropagation();setModal({type:'valigia',data:{...v}});}}>✏️</button>
                         <span style={{color:'var(--text3)',fontSize:12}}>{isExp?'▲':'▼'}</span>
@@ -4692,7 +4707,7 @@ function DispensaView({dispensa, dispensaId, updateDispensa, user, onBack}){
         </button>
       </div>
       <div style={{marginTop:24,textAlign:'center',color:'var(--text3)',fontSize:11}}>
-        CamperHub v11.6 · Firebase · GitHub Pages
+        CamperHub v11.7 · Firebase · GitHub Pages
       </div>
     </div>
   );
@@ -5248,7 +5263,7 @@ function App(){
   return(
     <div>
       <div className="app-header">
-        <div className="logo">🚐 <strong>CamperHub</strong> <span>v11.6</span></div>
+        <div className="logo">🚐 <strong>CamperHub</strong> <span>v11.7</span></div>
         <div className="header-actions">
           <button className="btn-icon" onClick={toggleTheme} title={theme==='dark'?'Tema chiaro':'Tema scuro'}
             style={{fontSize:16}}>
