@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>🚐 CamperHub v11.7</title>
+<title>🚐 CamperHub v11.8</title>
 <link rel="manifest" href="manifest.json"/>
 <meta name="theme-color" content="#0c1210"/>
 <meta name="apple-mobile-web-app-capable" content="yes"/>
@@ -2305,17 +2305,19 @@ function RientroModal({viaggio, tab, onClose, onSave, mode="rientro"}){
   const consumoMedio = n(viaggio.consumoMedio);
   const days = viaggio[tab]||[];
   const cur = getExtra(viaggio, kind, days, tab);
+  const otherEx = viaggio.extra && viaggio.extra[tab] && viaggio.extra[tab][isAndata?"ritorno":"andata"];
+  const lastPrezzo = [...(viaggio.tappe||[])].reverse().map(t=>n(t.prezzoLitro)).find(x=>x>0) || 0;
   const defDate = isAndata ? (days[0]?.date||"") : (days[days.length-1]?.date||"");
   const [f,setF] = React.useState({
     date:       cur?.date || defDate,
     km:         n(cur?.km)||0,
-    velocita:   n(cur?.velocita)||0,
+    velocita:   n(cur?.velocita)||n(otherEx?.velocita)||0,
     gasolio:    n(cur?.gasolio)||0,
     pedaggi:    n(cur?.pedaggi)||0,
     traghetto:  n(cur?.traghetto)||0,
     cena:       n(cur?.cena)||0,
     colazione:  n(cur?.colazione)||0,
-    prezzoLitro:0,
+    prezzoLitro:n(cur?.prezzoLitro)||n(otherEx?.prezzoLitro)||lastPrezzo||0,
   });
   const u=(k,v)=>setF(p=>({...p,[k]:v}));
   const litriStimati = consumoMedio>0&&n(f.km)>0 ? n(f.km)*consumoMedio/100 : 0;
@@ -2341,7 +2343,7 @@ function RientroModal({viaggio, tab, onClose, onSave, mode="rientro"}){
     const ni = copy[tab].findIndex(d=>nrm(d.date)===nrm(f.date));
     if(ni<0){ alert("Scegli una data compresa nel viaggio"); return; }
     copy[tab][ni] = addToDay(copy[tab][ni], f, +1);
-    const ex = {date:nrm(f.date), km:n(f.km), velocita:n(f.velocita)};
+    const ex = {date:nrm(f.date), km:n(f.km), velocita:n(f.velocita), prezzoLitro:n(f.prezzoLitro)};
     XK.forEach(k=>{ ex[k]=n(f[k]); });
     copy.extra = {...(viaggio.extra||{}), [tab]:{...((viaggio.extra||{})[tab]||{}), [kind]:ex}};
     onSave(copy);
@@ -4707,7 +4709,7 @@ function DispensaView({dispensa, dispensaId, updateDispensa, user, onBack}){
         </button>
       </div>
       <div style={{marginTop:24,textAlign:'center',color:'var(--text3)',fontSize:11}}>
-        CamperHub v11.7 · Firebase · GitHub Pages
+        CamperHub v11.8 · Firebase · GitHub Pages
       </div>
     </div>
   );
@@ -5263,7 +5265,7 @@ function App(){
   return(
     <div>
       <div className="app-header">
-        <div className="logo">🚐 <strong>CamperHub</strong> <span>v11.7</span></div>
+        <div className="logo">🚐 <strong>CamperHub</strong> <span>v11.8</span></div>
         <div className="header-actions">
           <button className="btn-icon" onClick={toggleTheme} title={theme==='dark'?'Tema chiaro':'Tema scuro'}
             style={{fontSize:16}}>
